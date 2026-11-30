@@ -116,15 +116,15 @@
                 <tr>
                   <td class="mdl-data-table__cell--non-numeric">
                     <span class="mdl-chip mdl-color--primary">
-                      <span class="mdl-chip__text mdl-color-text--white"><?= $translation['originalLang'] ?></span>
+                      <span class="mdl-chip__text mdl-color-text--white"><?= htmlspecialchars((string) $translation['originalLang'], ENT_QUOTES, 'UTF-8') ?></span>
                     </span>
-                  <?= $translation['original'] ?>
+                  <?= htmlspecialchars((string) $translation['original'], ENT_QUOTES, 'UTF-8') ?>
                   </td>
                   <td class="mdl-data-table__cell--non-numeric">
                     <span class="mdl-chip mdl-color--accent">
-                      <span class="mdl-chip__text mdl-color-text--white"><?= $translation['lang'] ?></span>
+                      <span class="mdl-chip__text mdl-color-text--white"><?= htmlspecialchars((string) $translation['lang'], ENT_QUOTES, 'UTF-8') ?></span>
                     </span>
-                    <?= $translation['translated'] ?>
+                    <?= htmlspecialchars((string) $translation['translated'], ENT_QUOTES, 'UTF-8') ?>
                   </td>
                 </tr>
               <?php endforeach ?>

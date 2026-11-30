@@ -129,7 +129,6 @@ class ControllersTest extends Laravel\Lumen\Testing\TestCase
             'author' => 'Robert Louis Stevenson',
             'published_date' => '1883-01-01',
             'description' => '',
-            'image_url' => '',
         ]);
         $this->assertEquals(302, $response->getStatusCode());
 

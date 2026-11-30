@@ -28,38 +28,33 @@ ob_start() ?>
  */
 ?>
 
-<h3><?= $action ?> book</h3>
+<h3><?= htmlspecialchars((string) $action, ENT_QUOTES, 'UTF-8') ?> book</h3>
 
 <form method="POST" enctype="multipart/form-data">
 
   <div class="form-group">
     <label for="title">Title</label>
-    <input type="text" name="title" id="title" value="<?= $book ? $book->get('title') : '' ?>" class="form-control"/>
+    <input type="text" name="title" id="title" value="<?= $book ? htmlspecialchars((string) $book->get('title'), ENT_QUOTES, 'UTF-8') : '' ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="author">Author</label>
-    <input type="text" name="author" id="author" value="<?= $book ? $book->get('author') : '' ?>" class="form-control"/>
+    <input type="text" name="author" id="author" value="<?= $book ? htmlspecialchars((string) $book->get('author'), ENT_QUOTES, 'UTF-8') : '' ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="published_date">Date Published</label>
-    <input type="text" name="published_date" id="published_date" value="<?= $book ? $book->get('published_date') : '' ?>" class="form-control"/>
+    <input type="text" name="published_date" id="published_date" value="<?= $book ? htmlspecialchars((string) $book->get('published_date'), ENT_QUOTES, 'UTF-8') : '' ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="description">Description</label>
-    <textarea name="description" id="description" class="form-control"><?= $book ? $book->get('description') : '' ?></textarea>
+    <textarea name="description" id="description" class="form-control"><?= $book ? htmlspecialchars((string) $book->get('description'), ENT_QUOTES, 'UTF-8') : '' ?></textarea>
   </div>
 
   <div class="form-group">
     <label for="image">Cover Image</label>
     <input type="file" name="image" id="image" class="form-control"/>
-  </div>
-
-  <div class="form-group hidden">
-    <label for="image_url">Cover Image URL</label>
-    <input type="text" name="image_url" id="image_url" value="<?= $book ? $book->get('image_url') : '' ?>" class="form-control"/>
   </div>
 
   <button id="submit" type="submit" class="btn btn-success">Save</button>

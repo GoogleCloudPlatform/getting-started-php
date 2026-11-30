@@ -39,15 +39,15 @@ ob_start() ?>
 
 <?php foreach ($books as $i => $book): ?>
 <div class="media">
-  <a href="/books/<?= $book->id() ?>">
-    <?php if ($imgUrl = $book->get('image_url')): ?>
+  <a href="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>">
+    <?php if (($imgUrl = $book->get('image_url')) && preg_match('#^https?://#i', (string) $imgUrl)): ?>
       <div class="media-left">
-        <img src="<?= $imgUrl ?>">
+        <img src="<?= htmlspecialchars((string) $imgUrl, ENT_QUOTES, 'UTF-8') ?>">
       </div>
     <?php endif ?>
     <div class="media-body">
-      <h4><?= $book->get('title') ?></h4>
-      <p><?= $book->get('author') ?></p>
+      <h4><?= htmlspecialchars((string) $book->get('title'), ENT_QUOTES, 'UTF-8') ?></h4>
+      <p><?= htmlspecialchars((string) $book->get('author'), ENT_QUOTES, 'UTF-8') ?></p>
     </div>
   </a>
 </div>
@@ -57,7 +57,7 @@ ob_start() ?>
 <?php elseif ($i + 1 == $pageSize): ?>
 <nav>
   <ul class="pager">
-    <li><a href="?page_token=<?= $book->id() ?>">More</a></li>
+    <li><a href="?page_token=<?= htmlspecialchars(rawurlencode((string) $book->id()), ENT_QUOTES, 'UTF-8') ?>">More</a></li>
   </ul>
 </nav>
 <?php endif ?>
