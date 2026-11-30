@@ -22,13 +22,6 @@ use Google\Cloud\Core\Exception\FailedPreconditionException;
 $projectId = getenv('GOOGLE_CLOUD_PROJECT');
 $collectionName = getenv('FIRESTORE_COLLECTION') ?: 'books';
 $bookFields = ['id', 'title', 'author', 'description', 'published_date'];
-$allowedImageTypes = [
-    'image/jpeg' => 'jpg',
-    'image/png' => 'png',
-    'image/gif' => 'gif',
-    'image/webp' => 'webp',
-];
-$maxImageBytes = 5 * 1024 * 1024;
 
 # [START bookshelf_firestore_client]
 // Use the client library to call Firestore
@@ -51,31 +44,27 @@ $bucketId = $projectId . '_bucket';
 $gcsBucket = $storage->bucket($bucketId);
 # [END bookshelf_cloud_storage_client]
 
-$upload = function ($image) use ($gcsBucket, $allowedImageTypes, $maxImageBytes) {
-    $size = $image->getSize();
-    if ($size === false || $size > $maxImageBytes) {
+// NOTE: This is a demo application. In a production app, require authentication,
+// enforce file size limits, and serve private objects (e.g. via signed URLs)
+// instead of using predefinedAcl => 'publicRead'.
+$upload = function ($image) use ($gcsBucket) {
+    $allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    $mimeType = $image->getMimeType();
+    if (!in_array($mimeType, $allowedTypes, true)) {
         return null;
     }
 
-    $realPath = $image->getRealPath();
-    $finfo = new \finfo(FILEINFO_MIME_TYPE);
-    $mimeType = $realPath ? $finfo->file($realPath) : false;
-    if (!is_string($mimeType) || !isset($allowedImageTypes[$mimeType]) || @getimagesize($realPath) === false) {
-        return null;
+    $file = fopen($image->getRealPath(), 'r');
+    try {
+        $object = $gcsBucket->upload($file, [
+            'metadata' => ['contentType' => $mimeType],
+            'predefinedAcl' => 'publicRead',
+        ]);
+    } finally {
+        if (is_resource($file)) {
+            fclose($file);
+        }
     }
-
-    $baseName = pathinfo((string) $image->getClientOriginalName(), PATHINFO_FILENAME);
-    $safeName = trim(preg_replace('/[^A-Za-z0-9._-]/', '_', $baseName), '._');
-    $objectName = bin2hex(random_bytes(16))
-        . ($safeName !== '' ? '-' . $safeName : '')
-        . '.' . $allowedImageTypes[$mimeType];
-
-    $file = fopen($realPath, 'r');
-    $object = $gcsBucket->upload($file, [
-        'name' => $objectName,
-        'metadata' => ['contentType' => $mimeType],
-        'predefinedAcl' => 'publicRead',
-    ]);
 
     return [
         'image_url' => $object->info()['mediaLink'],
@@ -146,7 +135,7 @@ $router->post('/books/add', function (Request $request) use ($collection, $bookF
     }
 
     $image = $request->files->get('image');
-    if ($image) {
+    if ($image && $image->getError() !== UPLOAD_ERR_NO_FILE) {
         if (!$image->isValid() || ($uploaded = $upload($image)) === null) {
             return new Response('Invalid image upload.', Response::HTTP_BAD_REQUEST);
         }
@@ -225,7 +214,7 @@ $router->post('/books/{bookId}/edit', function (Request $request, $bookId) use (
     }
 
     $image = $request->files->get('image');
-    if ($image) {
+    if ($image && $image->getError() !== UPLOAD_ERR_NO_FILE) {
         if (!$image->isValid() || ($uploaded = $upload($image)) === null) {
             return new Response('Invalid image upload.', Response::HTTP_BAD_REQUEST);
         }

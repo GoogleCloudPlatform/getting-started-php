@@ -42,7 +42,7 @@ ob_start() ?>
 </form>
 
 <div class="media">
-  <?php if (($imgUrl = $book->get('image_url')) && preg_match('#^https?://#i', (string) $imgUrl)): ?>
+  <?php if ($imgUrl = $book->get('image_url')): ?>
   <div class="media-left">
     <img class="book-image" src="<?= htmlspecialchars((string) $imgUrl, ENT_QUOTES, 'UTF-8') ?>" />
   </div>

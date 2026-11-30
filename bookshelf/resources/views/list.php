@@ -40,7 +40,7 @@ ob_start() ?>
 <?php foreach ($books as $i => $book): ?>
 <div class="media">
   <a href="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>">
-    <?php if (($imgUrl = $book->get('image_url')) && preg_match('#^https?://#i', (string) $imgUrl)): ?>
+    <?php if ($imgUrl = $book->get('image_url')): ?>
       <div class="media-left">
         <img src="<?= htmlspecialchars((string) $imgUrl, ENT_QUOTES, 'UTF-8') ?>">
       </div>
