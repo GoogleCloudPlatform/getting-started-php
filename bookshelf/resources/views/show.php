@@ -28,9 +28,9 @@ ob_start() ?>
 ?>
 
 <h3>Book</h3>
-<form method="post" action="/books/<?= $book->id() ?>/delete" id="deleteForm">
+<form method="post" action="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>/delete" id="deleteForm">
   <div class="btn-group">
-    <a href="/books/<?= $book->id() ?>/edit" class="btn btn-primary btn-sm">
+    <a href="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>/edit" class="btn btn-primary btn-sm">
       <i class="glyphicon glyphicon-edit"></i>
       Edit book
     </a>
@@ -44,16 +44,16 @@ ob_start() ?>
 <div class="media">
   <?php if ($imgUrl = $book->get('image_url')): ?>
   <div class="media-left">
-    <img class="book-image" src="<?= $imgUrl ?>" />
+    <img class="book-image" src="<?= htmlspecialchars((string) $imgUrl, ENT_QUOTES, 'UTF-8') ?>" />
   </div>
   <?php endif ?>
   <div class="media-body">
     <h4 class="book-title">
-      <?= $book->get('title') ?>
-      <small><?= $book->get('published_date') ?></small>
+      <?= htmlspecialchars((string) $book->get('title'), ENT_QUOTES, 'UTF-8') ?>
+      <small><?= htmlspecialchars((string) $book->get('published_date'), ENT_QUOTES, 'UTF-8') ?></small>
     </h4>
-    <h5 class="book-author">By <?= $book->get('author') ?: 'Unknown' ?></h5>
-    <p class="book-description"><?= $book->get('description') ?></p>
+    <h5 class="book-author">By <?= htmlspecialchars((string) ($book->get('author') ?: 'Unknown'), ENT_QUOTES, 'UTF-8') ?></h5>
+    <p class="book-description"><?= htmlspecialchars((string) $book->get('description'), ENT_QUOTES, 'UTF-8') ?></p>
   </div>
 </div>
 

@@ -21,7 +21,7 @@ use Google\Cloud\Core\Exception\FailedPreconditionException;
 
 $projectId = getenv('GOOGLE_CLOUD_PROJECT');
 $collectionName = getenv('FIRESTORE_COLLECTION') ?: 'books';
-$bookFields = ['id', 'title', 'author', 'description', 'published_date', 'image_url'];
+$bookFields = ['id', 'title', 'author', 'description', 'published_date'];
 
 # [START bookshelf_firestore_client]
 // Use the client library to call Firestore
@@ -43,6 +43,34 @@ $storage = new StorageClient([
 $bucketId = $projectId . '_bucket';
 $gcsBucket = $storage->bucket($bucketId);
 # [END bookshelf_cloud_storage_client]
+
+// NOTE: This is a demo application. In a production app, require authentication,
+// enforce file size limits, and serve private objects (e.g. via signed URLs)
+// instead of using predefinedAcl => 'publicRead'.
+$upload = function ($image) use ($gcsBucket) {
+    $allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    $mimeType = $image->getMimeType();
+    if (!in_array($mimeType, $allowedTypes, true)) {
+        return null;
+    }
+
+    $file = fopen($image->getRealPath(), 'r');
+    try {
+        $object = $gcsBucket->upload($file, [
+            'metadata' => ['contentType' => $mimeType],
+            'predefinedAcl' => 'publicRead',
+        ]);
+    } finally {
+        if (is_resource($file)) {
+            fclose($file);
+        }
+    }
+
+    return [
+        'image_url' => $object->info()['mediaLink'],
+        'image_object_name' => $object->name(),
+    ];
+};
 
 /*
 |--------------------------------------------------------------------------
@@ -98,7 +126,7 @@ $router->get('/books/add', function () {
  * @param $gcsBucket The Storage Bucket object for storing the book cover image.
  * @param $bookFields Array of valid book fields.
  */
-$router->post('/books/add', function (Request $request) use ($collection, $gcsBucket, $bookFields) {
+$router->post('/books/add', function (Request $request) use ($collection, $bookFields, $upload) {
     $bookData = $request->request->all();
 
     // Validate the book data
@@ -107,13 +135,11 @@ $router->post('/books/add', function (Request $request) use ($collection, $gcsBu
     }
 
     $image = $request->files->get('image');
-    if ($image && $image->isValid()) {
-        $file = fopen($image->getRealPath(), 'r');
-        $object = $gcsBucket->upload($file, [
-            'metadata' => ['contentType' => $image->getMimeType()],
-            'predefinedAcl' => 'publicRead',
-        ]);
-        $bookData['image_url'] = $object->info()['mediaLink'];
+    if ($image && $image->getError() !== UPLOAD_ERR_NO_FILE) {
+        if (!$image->isValid() || ($uploaded = $upload($image)) === null) {
+            return new Response('Invalid image upload.', Response::HTTP_BAD_REQUEST);
+        }
+        $bookData = array_merge($bookData, $uploaded);
     }
 
     // Create the book
@@ -170,7 +196,7 @@ $router->get('/books/{bookId}/edit', function ($bookId) use ($collection) {
  * @param $gcsBucket The Storage Bucket object for updating the book cover image.
  * @param $bookFields Array of valid book fields.
  */
-$router->post('/books/{bookId}/edit', function (Request $request, $bookId) use ($collection, $gcsBucket, $bookFields) {
+$router->post('/books/{bookId}/edit', function (Request $request, $bookId) use ($collection, $bookFields, $upload) {
     $bookRef = $collection->document($bookId);
     $snapshot = $bookRef->snapshot();
 
@@ -188,13 +214,11 @@ $router->post('/books/{bookId}/edit', function (Request $request, $bookId) use (
     }
 
     $image = $request->files->get('image');
-    if ($image && $image->isValid()) {
-        $file = fopen($image->getRealPath(), 'r');
-        $object = $gcsBucket->upload($file, [
-            'metadata' => ['contentType' => $image->getMimeType()],
-            'predefinedAcl' => 'publicRead',
-        ]);
-        $bookData['image_url'] = $object->info()['mediaLink'];
+    if ($image && $image->getError() !== UPLOAD_ERR_NO_FILE) {
+        if (!$image->isValid() || ($uploaded = $upload($image)) === null) {
+            return new Response('Invalid image upload.', Response::HTTP_BAD_REQUEST);
+        }
+        $bookData = array_merge($bookData, $uploaded);
     }
 
     $bookRef->set($bookData, ['merge' => true]);
@@ -218,11 +242,11 @@ $router->post('/books/{bookId}/delete', function ($bookId) use ($collection, $gc
 
     $bookRef->delete();
 
-    if ($imageUrl = $snapshot->get('image_url')) {
-        $components = explode('/', parse_url($imageUrl, PHP_URL_PATH));
-        $name = $components[count($components) - 1];
-        $object = $gcsBucket->object($name);
-        $object->delete();
+    if ($objectName = $snapshot->get('image_object_name')) {
+        if (is_string($objectName) && strpos($objectName, '/') === false) {
+            $object = $gcsBucket->object($objectName);
+            $object->delete();
+        }
     }
 
     return redirect('/', Response::HTTP_SEE_OTHER);
