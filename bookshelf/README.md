@@ -7,6 +7,11 @@ and use the app.
 The app is a [Slim][slim] app that stores books in Firestore and cover images
 in Cloud Storage.
 
+Note: Bookshelf is a demo app, not a production app. It has no sign-in, so
+anyone who can reach the app can add, change, and delete books. Deploy it so
+that only you can reach it. A production app also needs user accounts,
+permissions, and limits on how much each user can upload.
+
 ## Requirements
 
 *   PHP 8.3 or later with the [gRPC extension][grpc].
@@ -23,12 +28,37 @@ GOOGLE_CLOUD_PROJECT=PROJECT_ID php -S localhost:8080
 
 Replace `PROJECT_ID` with your Google Cloud project ID.
 
+The app reads these environment variables:
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `GOOGLE_CLOUD_PROJECT` | The project ID. Required. | |
+| `FIRESTORE_DATABASE` | The Firestore database. | `(default)` |
+| `FIRESTORE_COLLECTION` | The collection that holds the books. | `books` |
+| `APP_DEBUG` | Set to `true` to show error details in the browser. | off |
+
+## How the code is organized
+
+*   `index.php` and `app.php` create the Slim app and its middleware.
+*   `routes/web.php` creates the Firestore and Cloud Storage clients and maps
+    each URL to a method of `BookController`.
+*   `src/` contains the classes: `BookController` handles requests,
+    `BookRepository` reads and writes Firestore, and `CoverStore` reads and
+    writes Cloud Storage.
+*   `resources/views/` contains the page templates.
+
 ## Cover images
 
 The app stores each cover image in the bucket and sends it to the browser from
 the `/books/BOOK_ID/image` route. The bucket and its objects stay private.
 
-Uploads are limited to JPEG, PNG, GIF, and WebP images of up to 5 MB.
+Uploads are limited to JPEG, PNG, GIF, and WebP images of up to 2 MB.
+
+## Forms from other websites
+
+The app refuses a form that a page on another website submits from a visitor's
+browser, which is known as cross-site request forgery. `CrossSiteRequestGuard`
+checks the `Sec-Fetch-Site` and `Origin` headers that browsers send.
 
 ## Run the tests
 
