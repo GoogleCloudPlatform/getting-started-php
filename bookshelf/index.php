@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 
+declare(strict_types=1);
+
 // The front controller: every request is routed here.
 $app = require __DIR__ . '/app.php';
 

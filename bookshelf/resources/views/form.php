@@ -14,36 +14,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+declare(strict_types=1);
+
 /**
- * A form for adding or editing a book.
+ * The form for adding or editing a book.
  *
- * @param string $action "Add" or "Edit".
- * @param array  $book   The book to edit, or an empty array for a new book.
+ * @var array{action: string, book: \Google\Cloud\Samples\Bookshelf\Book} $data
+ *      "action" is "Add" or "Edit". "book" is the book to edit, or an empty
+ *      book for a new one.
  */
+$book = $data['book'];
 ?>
 
-<h3><?= htmlspecialchars($action) ?> book</h3>
+<h3><?= htmlspecialchars($data['action']) ?> book</h3>
 
 <form method="POST" enctype="multipart/form-data">
 
   <div class="form-group">
     <label for="title">Title</label>
-    <input type="text" name="title" id="title" value="<?= htmlspecialchars($book['title'] ?? '') ?>" class="form-control"/>
+    <input type="text" name="title" id="title" value="<?= htmlspecialchars($book->title) ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="author">Author</label>
-    <input type="text" name="author" id="author" value="<?= htmlspecialchars($book['author'] ?? '') ?>" class="form-control"/>
+    <input type="text" name="author" id="author" value="<?= htmlspecialchars($book->author) ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="published_date">Date Published</label>
-    <input type="text" name="published_date" id="published_date" value="<?= htmlspecialchars($book['published_date'] ?? '') ?>" class="form-control"/>
+    <input type="text" name="published_date" id="published_date" value="<?= htmlspecialchars($book->publishedDate) ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="description">Description</label>
-    <textarea name="description" id="description" class="form-control"><?= htmlspecialchars($book['description'] ?? '') ?></textarea>
+    <textarea name="description" id="description" class="form-control"><?= htmlspecialchars($book->description) ?></textarea>
   </div>
 
   <div class="form-group">

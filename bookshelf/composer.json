@@ -10,5 +10,10 @@
   "require-dev": {
     "google/cloud-logging": "2.3.1",
     "phpunit/phpunit": "12.5.45"
+  },
+  "autoload": {
+    "psr-4": {
+      "Google\\Cloud\\Samples\\Bookshelf\\": "src/"
+    }
   }
 }

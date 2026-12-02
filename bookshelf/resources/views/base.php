@@ -13,16 +13,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-?>
 
-<?php
+declare(strict_types=1);
+
 /**
- * Base template for the other views.
+ * The layout that every page uses.
  *
- * @param string $content The rendered HTML of the view to display.
+ * @var array{content: string} $data "content" is the rendered HTML of the
+ *                                   page, which is already escaped.
  */
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -43,7 +43,7 @@
       </div>
     </div>
     <div class="container">
-      <?= $content ?>
+      <?= $data['content'] ?>
     </div>
   </body>
 </html>

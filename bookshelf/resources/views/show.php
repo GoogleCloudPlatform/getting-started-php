@@ -14,17 +14,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+declare(strict_types=1);
+
 /**
- * A detail view of one book.
+ * The page for one book.
  *
- * @param array $book The book to display.
+ * @var array{book: \Google\Cloud\Samples\Bookshelf\Book} $data
  */
+$book = $data['book'];
 ?>
 
 <h3>Book</h3>
-<form method="post" action="/books/<?= htmlspecialchars($book['id']) ?>/delete" id="deleteForm">
+<form method="post" action="/books/<?= htmlspecialchars($book->id) ?>/delete" id="deleteForm">
   <div class="btn-group">
-    <a href="/books/<?= htmlspecialchars($book['id']) ?>/edit" class="btn btn-primary btn-sm">
+    <a href="/books/<?= htmlspecialchars($book->id) ?>/edit" class="btn btn-primary btn-sm">
       <i class="glyphicon glyphicon-edit"></i>
       Edit book
     </a>
@@ -36,17 +39,17 @@
 </form>
 
 <div class="media">
-  <?php if (!empty($book['image_object_name'])): ?>
+  <?php if ($book->coverObjectName !== null): ?>
   <div class="media-left">
-    <img class="book-image" src="/books/<?= htmlspecialchars($book['id']) ?>/image" />
+    <img class="book-image" src="/books/<?= htmlspecialchars($book->id) ?>/image" />
   </div>
   <?php endif ?>
   <div class="media-body">
     <h4 class="book-title">
-      <?= htmlspecialchars($book['title'] ?? '') ?>
-      <small><?= htmlspecialchars($book['published_date'] ?? '') ?></small>
+      <?= htmlspecialchars($book->title) ?>
+      <small><?= htmlspecialchars($book->publishedDate) ?></small>
     </h4>
-    <h5 class="book-author">By <?= htmlspecialchars(($book['author'] ?? '') ?: 'Unknown') ?></h5>
-    <p class="book-description"><?= htmlspecialchars($book['description'] ?? '') ?></p>
+    <h5 class="book-author">By <?= htmlspecialchars($book->author ?: 'Unknown') ?></h5>
+    <p class="book-description"><?= htmlspecialchars($book->description) ?></p>
   </div>
 </div>

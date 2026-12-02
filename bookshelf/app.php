@@ -15,9 +15,10 @@
  * limitations under the License.
  */
 
-use Psr\Http\Message\ServerRequestInterface as Request;
-use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
-use Slim\Exception\HttpException;
+declare(strict_types=1);
+
+use Google\Cloud\Samples\Bookshelf\CrossSiteRequestGuard;
+use Google\Cloud\Samples\Bookshelf\ErrorReporter;
 use Slim\Factory\AppFactory;
 
 if (!getenv('GOOGLE_CLOUD_PROJECT')) {
@@ -30,39 +31,16 @@ $app = AppFactory::create();
 
 require __DIR__ . '/routes/web.php';
 
-// Report unexpected exceptions before Slim turns them into an error page.
-// Cloud Run sends each line written to stderr to Cloud Logging. The "@type"
-// field marks the entry as an error report for Error Reporting.
-$app->add(function (Request $request, RequestHandler $handler) {
-    try {
-        return $handler->handle($request);
-    } catch (HttpException $e) {
-        // Expected responses such as 404 Not Found are not application errors.
-        throw $e;
-    } catch (Throwable $e) {
-        // PHP-FPM truncates long log lines, so keep the stack trace short.
-        $trace = substr($e->getTraceAsString(), 0, 500);
-        file_put_contents('php://stderr', json_encode([
-            'severity' => 'ERROR',
-            '@type' => 'type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent',
-            'message' => sprintf(
-                "PHP Notice: %s: %s in %s:%d\nStack trace:\n%s",
-                get_class($e),
-                $e->getMessage(),
-                $e->getFile(),
-                $e->getLine(),
-                $trace
-            ),
-        // Without this flag, text that is not valid UTF-8 makes json_encode
-        // fail and the entry is lost.
-        ], JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
-        throw $e;
-    }
-});
-
+// Slim runs the middleware that was added last first. A request passes
+// through the error middleware, routing, the cross-site check, and the error
+// reporter, and then reaches its route.
+$app->add(new ErrorReporter());
+$app->add(new CrossSiteRequestGuard($app->getResponseFactory()));
 $app->addRoutingMiddleware();
 
-// Show exception details in the browser only when APP_DEBUG is set.
-$app->addErrorMiddleware((bool) getenv('APP_DEBUG'), false, false);
+// Show exception details in the browser only when APP_DEBUG is set to a true
+// value such as "true" or "1". Values such as "false" and "0" leave it off.
+$debug = filter_var(getenv('APP_DEBUG'), FILTER_VALIDATE_BOOLEAN);
+$app->addErrorMiddleware($debug, false, false);
 
 return $app;

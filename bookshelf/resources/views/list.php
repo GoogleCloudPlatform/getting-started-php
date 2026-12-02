@@ -14,12 +14,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+declare(strict_types=1);
+
 /**
- * A list view of a set of books.
+ * One page of the list of books.
  *
- * @param array       $books         The books to display.
- * @param string|null $nextPageToken The ID to continue from, if there might be
- *                                   more books.
+ * @var array{books: \Google\Cloud\Samples\Bookshelf\Book[], nextPageToken: ?string} $data
+ *      "nextPageToken" is the ID to continue from, if there might be more
+ *      books.
  */
 ?>
 
@@ -29,27 +31,27 @@
   Add book
 </a>
 
-<?php foreach ($books as $book): ?>
+<?php foreach ($data['books'] as $book): ?>
 <div class="media">
-  <a href="/books/<?= htmlspecialchars($book['id']) ?>">
-    <?php if (!empty($book['image_object_name'])): ?>
+  <a href="/books/<?= htmlspecialchars($book->id) ?>">
+    <?php if ($book->coverObjectName !== null): ?>
       <div class="media-left">
-        <img src="/books/<?= htmlspecialchars($book['id']) ?>/image">
+        <img src="/books/<?= htmlspecialchars($book->id) ?>/image">
       </div>
     <?php endif ?>
     <div class="media-body">
-      <h4><?= htmlspecialchars($book['title'] ?? '') ?></h4>
-      <p><?= htmlspecialchars($book['author'] ?? '') ?></p>
+      <h4><?= htmlspecialchars($book->title) ?></h4>
+      <p><?= htmlspecialchars($book->author) ?></p>
     </div>
   </a>
 </div>
 <?php endforeach ?>
-<?php if (!$books): ?>
+<?php if (!$data['books']): ?>
 <p>No books found</p>
-<?php elseif ($nextPageToken): ?>
+<?php elseif ($data['nextPageToken'] !== null): ?>
 <nav>
   <ul class="pager">
-    <li><a href="?page_token=<?= htmlspecialchars(rawurlencode($nextPageToken)) ?>">More</a></li>
+    <li><a href="?page_token=<?= htmlspecialchars(rawurlencode($data['nextPageToken'])) ?>">More</a></li>
   </ul>
 </nav>
 <?php endif ?>
