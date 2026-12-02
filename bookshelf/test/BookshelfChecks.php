@@ -229,6 +229,35 @@ abstract class BookshelfChecks extends TestCase
         $this->assertFalse(self::$bucket->object($objectName)->exists(), 'Deleting a book deletes its cover.');
     }
 
+    public function testImageRouteWhenTheObjectIsGone(): void
+    {
+        $id = $this->addBook(['title' => $this->uniqueTitle('Cover removed')], $this->cover());
+        self::$bucket->object($this->storedObjectName($id))->delete();
+
+        $this->assertSame(404, $this->send('GET', "/books/$id/image")['status']);
+        $this->assertSame(200, $this->send('GET', "/books/$id")['status']);
+    }
+
+    /**
+     * The image route sends covers only. A book that names some other object
+     * in the bucket does not make that object readable.
+     */
+    public function testImageRouteSendsOnlyCovers(): void
+    {
+        $other = 'bookshelf-check-' . bin2hex(random_bytes(6)) . '.txt';
+        self::$bucket->upload('not a cover', ['name' => $other]);
+        $this->objectNames[] = $other;
+
+        $doc = self::$collection->newDocument();
+        $doc->set(['title' => $this->uniqueTitle('Names another object'), 'image_object_name' => $other]);
+        $id = $doc->id();
+        $this->bookIds[] = $id;
+
+        $image = $this->send('GET', "/books/$id/image");
+        $this->assertSame(404, $image['status']);
+        $this->assertStringNotContainsString('not a cover', $image['body']);
+    }
+
     public function testEditWithoutChoosingAFileKeepsTheCover(): void
     {
         $id = $this->addBook(['title' => $this->uniqueTitle('Keep cover')], $this->cover());
