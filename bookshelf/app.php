@@ -53,7 +53,9 @@ $app->add(function (Request $request, RequestHandler $handler) {
                 $e->getLine(),
                 $trace
             ),
-        ]) . "\n");
+        // Without this flag, text that is not valid UTF-8 makes json_encode
+        // fail and the entry is lost.
+        ], JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
         throw $e;
     }
 });

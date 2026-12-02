@@ -65,8 +65,14 @@ $view = function (Response $response, string $name, array $data = []): Response 
     $render = function (string $file, array $vars): string {
         extract($vars);
         ob_start();
-        require __DIR__ . '/../resources/views/' . $file . '.php';
-        return ob_get_clean();
+        try {
+            require __DIR__ . '/../resources/views/' . $file . '.php';
+            return ob_get_clean();
+        } catch (Throwable $e) {
+            // Discard the partly rendered page so it is not sent with the error.
+            ob_end_clean();
+            throw $e;
+        }
     };
     $response->getBody()->write($render('base', ['content' => $render($name, $data)]));
     return $response;
@@ -266,23 +272,26 @@ $app->get("/books/$bookId/image", function (Request $request, Response $response
 ) {
     $snapshot = $collection->document($args['bookId'])->snapshot();
     $objectName = $snapshot->exists() ? ($book($snapshot)['image_object_name'] ?? null) : null;
-    if (!is_string($objectName)) {
+
+    // Send only objects named the way this app names covers. The extension
+    // was chosen from the image's detected type when the cover was stored, so
+    // it gives the content type without another request to Cloud Storage.
+    $typesByExtension = array_flip($imageTypes);
+    if (!is_string($objectName)
+        || !preg_match('/^[0-9a-f]{32}\.([a-z]+)$/', $objectName, $match)
+        || !isset($typesByExtension[$match[1]])
+    ) {
         return $error($response, 404, 'Image not found.');
     }
 
     try {
-        $object = $gcsBucket->object($objectName);
-        $type = $object->info()['contentType'] ?? '';
-        if (!isset($imageTypes[$type])) {
-            return $error($response, 404, 'Image not found.');
-        }
-        $image = $object->downloadAsStream();
+        $image = $gcsBucket->object($objectName)->downloadAsStream();
     } catch (NotFoundException $e) {
         return $error($response, 404, 'Image not found.');
     }
 
     return $response
-        ->withHeader('Content-Type', $type)
+        ->withHeader('Content-Type', $typesByExtension[$match[1]])
         // Tell the browser to treat the response as this image type only.
         ->withHeader('X-Content-Type-Options', 'nosniff')
         ->withBody($image);
