@@ -100,10 +100,14 @@ final readonly class CoverStore
     }
 
     /**
-     * Opens a stored cover for reading, or returns null if the object is gone.
+     * Opens a stored cover for reading, or returns null if the object is gone
+     * or the name is not one that store() creates.
      */
     public function read(string $objectName): ?StreamInterface
     {
+        if ($this->contentType($objectName) === null) {
+            return null;
+        }
         try {
             return $this->bucket->object($objectName)->downloadAsStream();
         } catch (NotFoundException) {
@@ -111,8 +115,18 @@ final readonly class CoverStore
         }
     }
 
+    /**
+     * Deletes a stored cover.
+     *
+     * A name that store() does not create is left alone. A book document
+     * that was changed outside the app to name some other object in the
+     * bucket cannot make the app delete that object.
+     */
     public function delete(string $objectName): void
     {
+        if ($this->contentType($objectName) === null) {
+            return;
+        }
         try {
             $this->bucket->object($objectName)->delete();
         } catch (NotFoundException) {
