@@ -15,13 +15,25 @@
  * limitations under the License.
  */
 
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Google\Cloud\Core\Exception\FailedPreconditionException;
+use Google\Cloud\Core\Exception\NotFoundException;
+use Psr\Http\Message\ResponseInterface as Response;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use Psr\Http\Message\UploadedFileInterface;
 
 $projectId = getenv('GOOGLE_CLOUD_PROJECT');
 $collectionName = getenv('FIRESTORE_COLLECTION') ?: 'books';
-$bookFields = ['id', 'title', 'author', 'description', 'published_date'];
+
+// The form fields a visitor can set. Anything else is rejected.
+$bookFields = ['title', 'author', 'published_date', 'description'];
+
+// Cover images are limited to these content types and this size.
+$imageTypes = [
+    'image/jpeg' => 'jpg',
+    'image/png' => 'png',
+    'image/gif' => 'gif',
+    'image/webp' => 'webp',
+];
+$maxImageBytes = 5 * 1024 * 1024;
 
 # [START bookshelf_firestore_client]
 // Use the client library to call Firestore
@@ -44,228 +56,341 @@ $bucketId = $projectId . '_bucket';
 $gcsBucket = $storage->bucket($bucketId);
 # [END bookshelf_cloud_storage_client]
 
-// NOTE: This is a demo application. In a production app, require authentication,
-// enforce file size limits, and serve private objects (e.g. via signed URLs)
-// instead of using predefinedAcl => 'publicRead'.
-$upload = function ($image) use ($gcsBucket) {
-    $allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-    $mimeType = $image->getMimeType();
-    if (!in_array($mimeType, $allowedTypes, true)) {
-        return null;
-    }
-
-    $file = fopen($image->getRealPath(), 'r');
-    try {
-        $object = $gcsBucket->upload($file, [
-            'metadata' => ['contentType' => $mimeType],
-            'predefinedAcl' => 'publicRead',
-        ]);
-    } finally {
-        if (is_resource($file)) {
-            fclose($file);
-        }
-    }
-
-    return [
-        'image_url' => $object->info()['mediaLink'],
-        'image_object_name' => $object->name(),
-    ];
+/**
+ * Renders a view from resources/views inside the base layout.
+ *
+ * The views are plain PHP files. Each one must escape every value it prints.
+ */
+$view = function (Response $response, string $name, array $data = []): Response {
+    $render = function (string $file, array $vars): string {
+        extract($vars);
+        ob_start();
+        require __DIR__ . '/../resources/views/' . $file . '.php';
+        return ob_get_clean();
+    };
+    $response->getBody()->write($render('base', ['content' => $render($name, $data)]));
+    return $response;
 };
 
-/*
-|--------------------------------------------------------------------------
-| Application Routes
-|--------------------------------------------------------------------------
-|
-| Here is where you can register all of the routes for an application.
-| It is a breeze. Simply tell Lumen the URIs it should respond to
-| and give it the Closure to call when that URI is requested.
-|
-*/
+$redirect = function (Response $response, string $path, int $status = 302): Response {
+    return $response->withHeader('Location', $path)->withStatus($status);
+};
+
+$error = function (Response $response, int $status, string $message): Response {
+    $response->getBody()->write($message);
+    return $response->withHeader('Content-Type', 'text/plain; charset=utf-8')->withStatus($status);
+};
+
+/**
+ * Returns the book stored in a Firestore document as an array.
+ *
+ * A document only has the fields that were written to it, so a book without a
+ * cover has no image field. Reading through this array avoids asking the
+ * document for a field that does not exist.
+ */
+$book = function ($snapshot): array {
+    return ['id' => $snapshot->id()] + $snapshot->data();
+};
+
+/**
+ * Returns the submitted book fields, or null if the form is not acceptable.
+ *
+ * Only the fields in $bookFields are accepted, and only as text. This keeps a
+ * visitor from setting server-managed fields such as the cover's object name.
+ */
+$bookData = function (Request $request) use ($bookFields): ?array {
+    $form = $request->getParsedBody() ?? [];
+    if (!is_array($form) || array_diff(array_keys($form), $bookFields)) {
+        return null;
+    }
+    foreach ($form as $value) {
+        if (!is_string($value)) {
+            return null;
+        }
+    }
+    return $form;
+};
+
+/**
+ * Stores an uploaded cover image in Cloud Storage.
+ *
+ * Returns the new object's name, null if no file was chosen, or false if the
+ * upload is not an acceptable image.
+ */
+$storeCover = function (Request $request) use ($gcsBucket, $imageTypes, $maxImageBytes) {
+    $image = $request->getUploadedFiles()['image'] ?? null;
+    if (!$image instanceof UploadedFileInterface || $image->getError() === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ($image->getError() !== UPLOAD_ERR_OK || $image->getSize() > $maxImageBytes) {
+        return false;
+    }
+    $contents = (string) $image->getStream();
+    if (strlen($contents) > $maxImageBytes) {
+        return false;
+    }
+
+    // Detect the type from the file's contents. The name and type sent by the
+    // browser are chosen by the visitor and cannot be trusted.
+    $type = (new finfo(FILEINFO_MIME_TYPE))->buffer($contents);
+    if (!isset($imageTypes[$type])) {
+        return false;
+    }
+
+    // Choose the object name on the server so that an upload can never
+    // overwrite another object in the bucket.
+    $objectName = bin2hex(random_bytes(16)) . '.' . $imageTypes[$type];
+    $gcsBucket->upload($contents, [
+        'name' => $objectName,
+        'metadata' => ['contentType' => $type],
+    ]);
+
+    return $objectName;
+};
+
+$deleteCover = function (?string $objectName) use ($gcsBucket): void {
+    if (!$objectName) {
+        return;
+    }
+    try {
+        $gcsBucket->object($objectName)->delete();
+    } catch (NotFoundException $e) {
+        // The object is already gone.
+    }
+};
+
+// Firestore generates document IDs from letters and digits. Matching that
+// here keeps other characters out of document paths.
+$bookId = '{bookId:[A-Za-z0-9]+}';
 
 /**
  * The Bookshelf homepage, displaying a paginated list of books.
- *
- * @param $collection The Firestore collection for retrieving the list of books.
  */
-$router->get('/', function (Request $request) use ($collection) {
-    $pageSize = getenv('BOOKSHELF_PAGE_SIZE') ?: 10;
-    $query = $collection->limit($pageSize)->orderBy('title');
-    if ($token = $request->query->get('page_token')) {
+$app->get('/', function (Request $request, Response $response) use ($collection, $view, $book) {
+    $pageSize = (int) (getenv('BOOKSHELF_PAGE_SIZE') ?: 10);
+    $query = $collection->orderBy('title')->limit($pageSize);
+    $token = $request->getQueryParams()['page_token'] ?? '';
+    if (is_string($token) && preg_match('/^[A-Za-z0-9]+$/', $token)) {
         $lastBook = $collection->document($token)->snapshot();
-        $query = $query->startAfter($lastBook);
+        if ($lastBook->exists()) {
+            $query = $query->startAfter($lastBook);
+        }
     }
 
-    try {
-        $books = $query->documents();
-    } catch (FailedPreconditionException $e) {
-        // Firestore hasn't been enabled, catch the error gracefully.
-        $books = [];
+    $books = [];
+    foreach ($query->documents() as $snapshot) {
+        $books[] = $book($snapshot);
     }
 
-    return view('list', [
+    return $view($response, 'list', [
         'books' => $books,
-        'pageSize' => $pageSize,
+        // A full page means there might be more books after the last one.
+        'nextPageToken' => count($books) === $pageSize ? end($books)['id'] : null,
     ]);
 });
 
 /**
  * A page displaying a form for creating a book.
  */
-$router->get('/books/add', function () {
-    return view('form', [
-        'action' => 'Add',
-        'book' => null,
-    ]);
+$app->get('/books/add', function (Request $request, Response $response) use ($view) {
+    return $view($response, 'form', ['action' => 'Add', 'book' => []]);
 });
 
 /**
- * Receives form data and creates a book object in the Firestore collection.
- *
- * @param $collection The Firestore collection for creating the book.
- * @param $gcsBucket The Storage Bucket object for storing the book cover image.
- * @param $bookFields Array of valid book fields.
+ * Receives form data and creates a book in the Firestore collection.
  */
-$router->post('/books/add', function (Request $request) use ($collection, $bookFields, $upload) {
-    $bookData = $request->request->all();
-
-    // Validate the book data
-    if ($invalid = array_diff_key($bookData, array_flip($bookFields))) {
-        throw new \Exception('unsupported field: ' . implode(', ', array_keys($invalid)));
+$app->post('/books/add', function (Request $request, Response $response) use (
+    $collection,
+    $bookFields,
+    $bookData,
+    $storeCover,
+    $redirect,
+    $error
+) {
+    $data = $bookData($request);
+    if ($data === null) {
+        return $error($response, 400, 'Unsupported form field.');
+    }
+    $cover = $storeCover($request);
+    if ($cover === false) {
+        return $error($response, 400, 'Invalid image upload.');
     }
 
-    $image = $request->files->get('image');
-    if ($image && $image->getError() !== UPLOAD_ERR_NO_FILE) {
-        if (!$image->isValid() || ($uploaded = $upload($image)) === null) {
-            return new Response('Invalid image upload.', Response::HTTP_BAD_REQUEST);
-        }
-        $bookData = array_merge($bookData, $uploaded);
+    // Store every book field, so that each book document has the same shape.
+    $data += array_fill_keys($bookFields, '');
+    if ($cover) {
+        $data['image_object_name'] = $cover;
     }
 
-    // Create the book
     $bookRef = $collection->newDocument();
-    $bookRef->set($bookData);
+    $bookRef->set($data);
 
-    return redirect('/books/' . $bookRef->id());
+    return $redirect($response, '/books/' . $bookRef->id());
 });
 
 /**
  * Page for viewing the details of a specific book.
- *
- * @param $bookId The Firestore book ID.
- * @param $collection The Firestore collection for retrieving the book to view.
  */
-$router->get('/books/{bookId}', function ($bookId) use ($collection) {
+$app->get("/books/$bookId", function (Request $request, Response $response, array $args) use (
+    $collection,
+    $view,
+    $book,
+    $error
+) {
+    $bookId = $args['bookId'];
+
     # [START bookshelf_firestore_client_get_book]
     $bookRef = $collection->document($bookId);
     $snapshot = $bookRef->snapshot();
     # [END bookshelf_firestore_client_get_book]
 
     if (!$snapshot->exists()) {
-        return new Response('', Response::HTTP_NOT_FOUND);
+        return $error($response, 404, 'Book not found.');
     }
 
-    return view('show', ['book' => $snapshot]);
+    return $view($response, 'show', ['book' => $book($snapshot)]);
+});
+
+/**
+ * Sends a book's cover image from Cloud Storage to the browser.
+ *
+ * The bucket stays private. Only the app reads from it, and only objects that
+ * the app stored as a book's cover can be requested.
+ */
+$app->get("/books/$bookId/image", function (Request $request, Response $response, array $args) use (
+    $collection,
+    $gcsBucket,
+    $imageTypes,
+    $book,
+    $error
+) {
+    $snapshot = $collection->document($args['bookId'])->snapshot();
+    $objectName = $snapshot->exists() ? ($book($snapshot)['image_object_name'] ?? null) : null;
+    if (!is_string($objectName)) {
+        return $error($response, 404, 'Image not found.');
+    }
+
+    try {
+        $object = $gcsBucket->object($objectName);
+        $type = $object->info()['contentType'] ?? '';
+        if (!isset($imageTypes[$type])) {
+            return $error($response, 404, 'Image not found.');
+        }
+        $image = $object->downloadAsStream();
+    } catch (NotFoundException $e) {
+        return $error($response, 404, 'Image not found.');
+    }
+
+    return $response
+        ->withHeader('Content-Type', $type)
+        // Tell the browser to treat the response as this image type only.
+        ->withHeader('X-Content-Type-Options', 'nosniff')
+        ->withBody($image);
 });
 
 /**
  * Page for editing a specific book.
- *
- * @param $bookId The Firestore book ID.
- * @param $collection The Firestore collection for retrieving book to edit.
  */
-$router->get('/books/{bookId}/edit', function ($bookId) use ($collection) {
-    $bookRef = $collection->document($bookId);
-    $snapshot = $bookRef->snapshot();
-
+$app->get("/books/$bookId/edit", function (Request $request, Response $response, array $args) use (
+    $collection,
+    $view,
+    $book,
+    $error
+) {
+    $snapshot = $collection->document($args['bookId'])->snapshot();
     if (!$snapshot->exists()) {
-        return new Response('', Response::HTTP_NOT_FOUND);
+        return $error($response, 404, 'Book not found.');
     }
 
-    return view('form', [
-        'action' => 'Edit',
-        'book' => $snapshot,
-    ]);
+    return $view($response, 'form', ['action' => 'Edit', 'book' => $book($snapshot)]);
 });
 
 /**
- * Receives form data and edits a book object in the Firestore collection.
- *
- * @param $bookId The Firestore book ID.
- * @param $collection The Firestore collection for updating the book object.
- * @param $gcsBucket The Storage Bucket object for updating the book cover image.
- * @param $bookFields Array of valid book fields.
+ * Receives form data and updates a book in the Firestore collection.
  */
-$router->post('/books/{bookId}/edit', function (Request $request, $bookId) use ($collection, $bookFields, $upload) {
-    $bookRef = $collection->document($bookId);
+$app->post("/books/$bookId/edit", function (Request $request, Response $response, array $args) use (
+    $collection,
+    $book,
+    $bookData,
+    $storeCover,
+    $deleteCover,
+    $redirect,
+    $error
+) {
+    $bookRef = $collection->document($args['bookId']);
     $snapshot = $bookRef->snapshot();
-
     if (!$snapshot->exists()) {
-        return new Response('', Response::HTTP_NOT_FOUND);
+        return $error($response, 404, 'Book not found.');
     }
 
-    // Get book data from the request object
-    $bookData = $request->request->all();
-    $bookData['id'] = $bookId;
-
-    // Validate the book data
-    if ($invalid = array_diff_key($bookData, array_flip($bookFields))) {
-        throw new \Exception('unsupported field: ' . implode(', ', array_keys($invalid)));
+    $data = $bookData($request);
+    if ($data === null) {
+        return $error($response, 400, 'Unsupported form field.');
+    }
+    $cover = $storeCover($request);
+    if ($cover === false) {
+        return $error($response, 400, 'Invalid image upload.');
+    }
+    if ($cover) {
+        $data['image_object_name'] = $cover;
     }
 
-    $image = $request->files->get('image');
-    if ($image && $image->getError() !== UPLOAD_ERR_NO_FILE) {
-        if (!$image->isValid() || ($uploaded = $upload($image)) === null) {
-            return new Response('Invalid image upload.', Response::HTTP_BAD_REQUEST);
-        }
-        $bookData = array_merge($bookData, $uploaded);
+    // Merge, so that fields missing from the form keep their stored values.
+    if ($data) {
+        $bookRef->set($data, ['merge' => true]);
     }
 
-    $bookRef->set($bookData, ['merge' => true]);
-    return redirect('/books/' . $bookId);
+    // The previous cover is no longer referenced by any book.
+    if ($cover) {
+        $deleteCover($book($snapshot)['image_object_name'] ?? null);
+    }
+
+    return $redirect($response, '/books/' . $bookRef->id());
 });
 
 /**
- * Deletes the book object from the Firestore collection.
- *
- * @param $bookId The Firestore book ID.
- * @param $collection The Firestore collection for deleting the book object.
- * @param $gcsBucket The Storage Bucket object for deleting the book cover image.
+ * Deletes a book from the Firestore collection, and its cover image.
  */
-$router->post('/books/{bookId}/delete', function ($bookId) use ($collection, $gcsBucket) {
-    $bookRef = $collection->document($bookId);
+$app->post("/books/$bookId/delete", function (Request $request, Response $response, array $args) use (
+    $collection,
+    $book,
+    $deleteCover,
+    $redirect,
+    $error
+) {
+    $bookRef = $collection->document($args['bookId']);
     $snapshot = $bookRef->snapshot();
-
     if (!$snapshot->exists()) {
-        return new Response('', Response::HTTP_NOT_FOUND);
+        return $error($response, 404, 'Book not found.');
     }
 
     $bookRef->delete();
 
-    if ($objectName = $snapshot->get('image_object_name')) {
-        if (is_string($objectName) && strpos($objectName, '/') === false) {
-            $object = $gcsBucket->object($objectName);
-            $object->delete();
-        }
-    }
+    // Delete only the object this app stored for the book. The name was
+    // generated on the server when the cover was uploaded.
+    $deleteCover($book($snapshot)['image_object_name'] ?? null);
 
-    return redirect('/', Response::HTTP_SEE_OTHER);
+    return $redirect($response, '/', 303);
 });
 
 /**
- * Sends a message of type INFO to Stackdriver Logging
+ * Writes an entry of severity NOTICE to Cloud Logging.
+ *
+ * Cloud Run sends each line written to stderr to Cloud Logging, and reads the
+ * severity and message from a line that is a JSON object.
  */
-$router->get('/logs', function (Request $request) {
-    $message = 'Hey, you triggered a custom log entry. Good job!';
-    $monolog = new Monolog\Logger('app');
-    $monolog->info($request->get('message') ?: $message);
-    return redirect('/');
+$app->get('/logs', function (Request $request, Response $response) use ($redirect) {
+    file_put_contents('php://stderr', json_encode([
+        'severity' => 'NOTICE',
+        'message' => 'Hey, you triggered a custom log entry. Good job!',
+    ]) . "\n");
+
+    return $redirect($response, '/');
 });
 
 /**
- * Sends an exception to Stackdriver Error Reporting
+ * Throws an exception, to show how errors are reported.
  */
-$router->get('/errors', function (Request $request) {
-    $message = 'This is an intentional exception.';
-    throw new \Exception($request->get('message') ?: $message);
+$app->get('/errors', function (Request $request, Response $response) {
+    throw new \Exception('This is an intentional exception.');
 });

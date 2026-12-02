@@ -14,23 +14,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-// NOTE: These view files use output buffering to mock inheritance without the
-// use of a templating language. This is done for simplicity. For production, a
-// templating language such as Twig or Blade is recommended.
-ob_start() ?>
-
-<?php
 /**
- * A detailed page for an individual book.
+ * A detail view of one book.
  *
- * @param $book The book to display
+ * @param array $book The book to display.
  */
 ?>
 
 <h3>Book</h3>
-<form method="post" action="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>/delete" id="deleteForm">
+<form method="post" action="/books/<?= htmlspecialchars($book['id']) ?>/delete" id="deleteForm">
   <div class="btn-group">
-    <a href="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>/edit" class="btn btn-primary btn-sm">
+    <a href="/books/<?= htmlspecialchars($book['id']) ?>/edit" class="btn btn-primary btn-sm">
       <i class="glyphicon glyphicon-edit"></i>
       Edit book
     </a>
@@ -42,21 +36,17 @@ ob_start() ?>
 </form>
 
 <div class="media">
-  <?php if ($imgUrl = $book->get('image_url')): ?>
+  <?php if (!empty($book['image_object_name'])): ?>
   <div class="media-left">
-    <img class="book-image" src="<?= htmlspecialchars((string) $imgUrl, ENT_QUOTES, 'UTF-8') ?>" />
+    <img class="book-image" src="/books/<?= htmlspecialchars($book['id']) ?>/image" />
   </div>
   <?php endif ?>
   <div class="media-body">
     <h4 class="book-title">
-      <?= htmlspecialchars((string) $book->get('title'), ENT_QUOTES, 'UTF-8') ?>
-      <small><?= htmlspecialchars((string) $book->get('published_date'), ENT_QUOTES, 'UTF-8') ?></small>
+      <?= htmlspecialchars($book['title'] ?? '') ?>
+      <small><?= htmlspecialchars($book['published_date'] ?? '') ?></small>
     </h4>
-    <h5 class="book-author">By <?= htmlspecialchars((string) ($book->get('author') ?: 'Unknown'), ENT_QUOTES, 'UTF-8') ?></h5>
-    <p class="book-description"><?= htmlspecialchars((string) $book->get('description'), ENT_QUOTES, 'UTF-8') ?></p>
+    <h5 class="book-author">By <?= htmlspecialchars(($book['author'] ?? '') ?: 'Unknown') ?></h5>
+    <p class="book-description"><?= htmlspecialchars($book['description'] ?? '') ?></p>
   </div>
 </div>
-
-<?php // The base.php template is rendered using the contents of this template
-      // which is sent in the $content variable?>
-<?= view('base', ['content' => ob_get_clean() ]) ?>

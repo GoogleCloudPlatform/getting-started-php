@@ -19,8 +19,7 @@
 /**
  * Base template for the other views.
  *
- * @param $content The content to display, typically set using output buffering
- *                 in the [template].php files.
+ * @param string $content The rendered HTML of the view to display.
  */
 ?>
 
