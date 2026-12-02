@@ -275,6 +275,36 @@ abstract class BookshelfChecks extends TestCase
         $this->assertStringNotContainsString('not a cover', $image['body']);
     }
 
+    /**
+     * The app deletes covers only. Deleting a book that names some other
+     * object in the bucket, or giving that book a new cover, leaves the other
+     * object in place.
+     */
+    public function testLeavesObjectsThatAreNotCoversInPlace(): void
+    {
+        $other = 'bookshelf-check-' . bin2hex(random_bytes(6)) . '.txt';
+        self::$bucket->upload('not a cover', ['name' => $other]);
+        $this->objectNames[] = $other;
+
+        foreach (['delete the book', 'replace the cover'] as $action) {
+            $doc = self::$collection->newDocument();
+            $doc->set(['title' => $this->uniqueTitle('Names another object'), 'image_object_name' => $other]);
+            $id = $doc->id();
+            $this->bookIds[] = $id;
+
+            if ($action === 'delete the book') {
+                $this->assertSame(303, $this->send('POST', "/books/$id/delete")['status']);
+                $this->assertSame(404, $this->send('GET', "/books/$id")['status']);
+            } else {
+                $edit = $this->send('POST', "/books/$id/edit", [], $this->cover());
+                $this->assertSame(302, $edit['status'], $edit['body']);
+                $this->assertMatchesRegularExpression('/^[0-9a-f]{32}\.jpg$/', (string) $this->storedObjectName($id));
+            }
+
+            $this->assertTrue(self::$bucket->object($other)->exists(), "The other object exists after: $action.");
+        }
+    }
+
     public function testEditWithoutChoosingAFileKeepsTheCover(): void
     {
         $id = $this->addBook(['title' => $this->uniqueTitle('Keep cover')], $this->cover());
