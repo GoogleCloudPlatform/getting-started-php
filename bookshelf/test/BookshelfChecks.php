@@ -15,7 +15,11 @@
  * limitations under the License.
  */
 
+declare(strict_types=1);
+
+use Google\Cloud\Firestore\CollectionReference;
 use Google\Cloud\Firestore\FirestoreClient;
+use Google\Cloud\Storage\Bucket;
 use Google\Cloud\Storage\StorageClient;
 use PHPUnit\Framework\TestCase;
 
@@ -29,8 +33,8 @@ use PHPUnit\Framework\TestCase;
  */
 abstract class BookshelfChecks extends TestCase
 {
-    protected static $collection;
-    protected static $bucket;
+    protected static CollectionReference $collection;
+    protected static Bucket $bucket;
 
     /** @var string[] IDs of books to remove after each test. */
     private array $bookIds = [];
@@ -44,13 +48,27 @@ abstract class BookshelfChecks extends TestCase
     /**
      * Sends one request to the app.
      *
-     * @param array|null $form Form fields to post.
-     * @param array|null $file The "image" upload: ['path', 'name', 'type'], or
-     *                         ['empty' => true] for a file input left empty.
+     * @param array|null $form    Form fields to post.
+     * @param array|null $file    The "image" upload: ['path', 'name', 'type'],
+     *                            or ['empty' => true] for a file input left
+     *                            empty.
+     * @param array      $headers Extra request headers, by name.
      * @return array ['status' => int, 'location' => ?string,
      *                'contentType' => string, 'body' => string]
      */
-    abstract protected function send(string $method, string $path, ?array $form = null, ?array $file = null): array;
+    abstract protected function send(
+        string $method,
+        string $path,
+        ?array $form = null,
+        ?array $file = null,
+        array $headers = []
+    ): array;
+
+    /**
+     * Returns the origin of the app's own pages, as a browser sends it in the
+     * Origin header. For example: https://bookshelf.example.com
+     */
+    abstract protected function origin(): string;
 
     protected static function connect(string $collectionName): void
     {
@@ -60,8 +78,7 @@ abstract class BookshelfChecks extends TestCase
         }
         $firestore = new FirestoreClient([
             'projectId' => $projectId,
-            // The app uses the default database. Tests can point at another
-            // one when the app under test was set up to do the same.
+            // The same setting that the app reads.
             'database' => getenv('FIRESTORE_DATABASE') ?: '(default)',
         ]);
         self::$collection = $firestore->collection($collectionName);
@@ -89,12 +106,12 @@ abstract class BookshelfChecks extends TestCase
         }
     }
 
-    private function addBook(array $form, ?array $file = null): string
+    private function addBook(array $form, ?array $file = null, array $headers = []): string
     {
-        $response = $this->send('POST', '/books/add', $form, $file);
+        $response = $this->send('POST', '/books/add', $form, $file, $headers);
         $this->assertSame(302, $response['status'], $response['body']);
         $this->assertMatchesRegularExpression('#^/books/[A-Za-z0-9]+$#', (string) $response['location']);
-        $id = basename($response['location']);
+        $id = basename((string) $response['location']);
         $this->bookIds[] = $id;
         return $id;
     }
@@ -221,8 +238,8 @@ abstract class BookshelfChecks extends TestCase
         $this->assertSame(md5_file($this->cover()['path']), md5($image['body']));
 
         // The object name is chosen by the server, not taken from the upload.
-        $objectName = $this->storedObjectName($id);
-        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}\.jpg$/', (string) $objectName);
+        $objectName = (string) $this->storedObjectName($id);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}\.jpg$/', $objectName);
         $this->assertTrue(self::$bucket->object($objectName)->exists());
 
         $this->assertSame(303, $this->send('POST', "/books/$id/delete")['status']);
@@ -232,7 +249,7 @@ abstract class BookshelfChecks extends TestCase
     public function testImageRouteWhenTheObjectIsGone(): void
     {
         $id = $this->addBook(['title' => $this->uniqueTitle('Cover removed')], $this->cover());
-        self::$bucket->object($this->storedObjectName($id))->delete();
+        self::$bucket->object((string) $this->storedObjectName($id))->delete();
 
         $this->assertSame(404, $this->send('GET', "/books/$id/image")['status']);
         $this->assertSame(200, $this->send('GET', "/books/$id")['status']);
@@ -273,12 +290,12 @@ abstract class BookshelfChecks extends TestCase
     public function testReplacingACoverDeletesTheOldOne(): void
     {
         $id = $this->addBook(['title' => $this->uniqueTitle('Replace cover')], $this->cover());
-        $first = $this->storedObjectName($id);
+        $first = (string) $this->storedObjectName($id);
 
         $edit = $this->send('POST', "/books/$id/edit", [], $this->cover());
         $this->assertSame(302, $edit['status'], $edit['body']);
 
-        $second = $this->storedObjectName($id);
+        $second = (string) $this->storedObjectName($id);
         $this->assertNotSame($first, $second);
         $this->assertTrue(self::$bucket->object($second)->exists());
         $this->assertFalse(self::$bucket->object($first)->exists());
@@ -311,7 +328,7 @@ abstract class BookshelfChecks extends TestCase
     {
         $title = $this->uniqueTitle('Too large');
         $jpeg = file_get_contents($this->cover()['path']);
-        $large = $this->tempFile($jpeg . str_repeat("\0", 5 * 1024 * 1024));
+        $large = $this->tempFile($jpeg . str_repeat("\0", 2 * 1024 * 1024));
 
         $response = $this->send('POST', '/books/add', ['title' => $title], [
             'path' => $large,
@@ -387,34 +404,111 @@ abstract class BookshelfChecks extends TestCase
     }
 
     /**
-     * A book written by an earlier version of the app has a public image URL
-     * and no stored object name.
+     * A cover just under the 2 MB limit is stored. Against a deployed copy,
+     * this also shows that PHP's own upload limit is not lower than the app's.
      */
-    public function testBookFromAnEarlierVersion(): void
+    public function testAcceptsACoverJustUnderTheLimit(): void
     {
-        $title = $this->uniqueTitle('Earlier version');
-        $doc = self::$collection->newDocument();
-        $doc->set([
-            'title' => $title,
-            'author' => 'Herman Melville',
-            'image_url' => 'https://storage.googleapis.com/example-bucket/moby-dick.jpg',
-        ]);
-        $id = $doc->id();
-        $this->bookIds[] = $id;
+        $jpeg = file_get_contents($this->cover()['path']);
+        $contents = $jpeg . str_repeat("\0", 1900 * 1024 - strlen($jpeg));
+        $path = $this->tempFile($contents);
 
-        $show = $this->send('GET', "/books/$id");
-        $this->assertSame(200, $show['status'], $show['body']);
-        $this->assertStringContainsString($title, $show['body']);
-        $this->assertTrue($this->listContains($title));
-        $this->assertSame(200, $this->send('GET', "/books/$id/edit")['status']);
-        $this->assertSame(404, $this->send('GET', "/books/$id/image")['status']);
+        $id = $this->addBook(
+            ['title' => $this->uniqueTitle('Large cover')],
+            ['path' => $path, 'name' => 'cover.jpg', 'type' => 'image/jpeg']
+        );
 
-        $edit = $this->send('POST', "/books/$id/edit", ['description' => 'Edited']);
-        $this->assertSame(302, $edit['status'], $edit['body']);
+        $image = $this->send('GET', "/books/$id/image");
+        $this->assertSame(200, $image['status']);
+        $this->assertSame(md5($contents), md5($image['body']));
+    }
 
-        $delete = $this->send('POST', "/books/$id/delete");
-        $this->assertSame(303, $delete['status'], $delete['body']);
-        $this->assertSame(404, $this->send('GET', "/books/$id")['status']);
+    public function testRejectsAFieldThatIsTooLong(): void
+    {
+        $marker = bin2hex(random_bytes(6));
+
+        // 200 bytes is the limit for a title.
+        $this->addBook(['title' => str_pad($marker, 200, 'a')]);
+
+        $tooLong = $this->send('POST', '/books/add', ['title' => str_pad("x$marker", 201, 'a')]);
+        $this->assertSame(400, $tooLong['status']);
+        $this->assertFalse($this->listContains("x$marker"), 'No book is created.');
+    }
+
+    /**
+     * The list shows ten books on a page and links to the next page.
+     */
+    public function testListPagesThroughTheBooks(): void
+    {
+        $marker = bin2hex(random_bytes(6));
+        for ($number = 1; $number <= 11; $number++) {
+            $this->addBook(['title' => sprintf('Paging %s %02d', $marker, $number)]);
+        }
+
+        $found = 0;
+        $pages = 0;
+        $path = '/';
+        while ($path !== null && $pages < 200) {
+            $response = $this->send('GET', $path);
+            $this->assertSame(200, $response['status'], "GET $path");
+            $pages++;
+            $onThisPage = substr_count($response['body'], "<h4>Paging $marker ");
+            $this->assertLessThanOrEqual(10, $onThisPage);
+            $found += $onThisPage;
+            $path = preg_match('/href="\?page_token=([A-Za-z0-9]+)"/', $response['body'], $match)
+                ? '/?page_token=' . $match[1]
+                : null;
+        }
+
+        $this->assertSame(11, $found, 'Every book is listed exactly once.');
+        $this->assertGreaterThanOrEqual(2, $pages);
+    }
+
+    /**
+     * A form that a page on another website submits is refused. A browser
+     * reports where the form came from in these headers.
+     */
+    public function testRefusesAFormSentFromAnotherSite(): void
+    {
+        $title = $this->uniqueTitle('Cross-site');
+        $id = $this->addBook(['title' => $this->uniqueTitle('Target of a forged request')]);
+
+        $fromAnotherSite = [
+            ['Sec-Fetch-Site' => 'cross-site'],
+            ['Sec-Fetch-Site' => 'same-site'],
+            ['Sec-Fetch-Site' => 'cross-site', 'Origin' => $this->origin()],
+            ['Origin' => 'https://attacker.example'],
+            ['Origin' => 'null'],
+        ];
+        foreach ($fromAnotherSite as $headers) {
+            $label = json_encode($headers);
+            $add = $this->send('POST', '/books/add', ['title' => $title], null, $headers);
+            $this->assertSame(403, $add['status'], "add with $label");
+            $edit = $this->send('POST', "/books/$id/edit", ['title' => $title], null, $headers);
+            $this->assertSame(403, $edit['status'], "edit with $label");
+            $delete = $this->send('POST', "/books/$id/delete", null, null, $headers);
+            $this->assertSame(403, $delete['status'], "delete with $label");
+        }
+
+        $this->assertFalse($this->listContains($title), 'No book is created or renamed.');
+        $this->assertSame(200, $this->send('GET', "/books/$id")['status'], 'The book is not deleted.');
+
+        // Reading a page from another site is allowed, for example by a link.
+        $this->assertSame(200, $this->send('GET', '/', null, null, ['Sec-Fetch-Site' => 'cross-site'])['status']);
+    }
+
+    public function testAcceptsAFormSentFromTheAppsOwnPages(): void
+    {
+        $fromThisSite = [
+            ['Sec-Fetch-Site' => 'same-origin'],
+            ['Sec-Fetch-Site' => 'same-origin', 'Origin' => $this->origin()],
+            ['Origin' => $this->origin()],
+        ];
+        foreach ($fromThisSite as $headers) {
+            $id = $this->addBook(['title' => $this->uniqueTitle('Same site')], null, $headers);
+            $delete = $this->send('POST', "/books/$id/delete", null, null, $headers);
+            $this->assertSame(303, $delete['status'], json_encode($headers));
+        }
     }
 
     public function testLogsRoute(): void

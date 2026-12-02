@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 
+declare(strict_types=1);
+
 use Google\Cloud\Logging\LoggingClient;
 
 require_once __DIR__ . '/../BookshelfChecks.php';
@@ -30,6 +32,8 @@ require_once __DIR__ . '/../BookshelfChecks.php';
  *                         authentication: `gcloud auth print-identity-token`.
  *   BOOKSHELF_SERVICE     The Cloud Run service name. Defaults to "bookshelf".
  *   FIRESTORE_COLLECTION  The collection the service uses. Defaults to "books".
+ *   FIRESTORE_DATABASE    The database the service uses. Defaults to
+ *                         "(default)".
  */
 class DeployedTest extends BookshelfChecks
 {
@@ -45,11 +49,24 @@ class DeployedTest extends BookshelfChecks
         self::connect(getenv('FIRESTORE_COLLECTION') ?: 'books');
     }
 
-    protected function send(string $method, string $path, ?array $form = null, ?array $file = null): array
+    protected function origin(): string
     {
+        return self::$baseUrl;
+    }
+
+    protected function send(
+        string $method,
+        string $path,
+        ?array $form = null,
+        ?array $file = null,
+        array $extraHeaders = []
+    ): array {
         $headers = [];
         if ($token = getenv('BOOKSHELF_ID_TOKEN')) {
             $headers[] = 'Authorization: Bearer ' . $token;
+        }
+        foreach ($extraHeaders as $name => $value) {
+            $headers[] = $name . ': ' . $value;
         }
 
         $body = null;
@@ -111,7 +128,7 @@ class DeployedTest extends BookshelfChecks
             'status' => (int) $status[1],
             'location' => $header('Location'),
             'contentType' => (string) $header('Content-Type'),
-            'body' => $responseBody,
+            'body' => (string) $responseBody,
         ];
     }
 
@@ -121,7 +138,7 @@ class DeployedTest extends BookshelfChecks
      */
     private function waitForLogEntry(string $filter, string $since): ?string
     {
-        $logging = new LoggingClient(['projectId' => getenv('GOOGLE_CLOUD_PROJECT')]);
+        $logging = new LoggingClient(['projectId' => (string) getenv('GOOGLE_CLOUD_PROJECT')]);
         $filter = sprintf(
             'resource.type="cloud_run_revision" AND resource.labels.service_name="%s" AND timestamp>="%s" AND %s',
             getenv('BOOKSHELF_SERVICE') ?: 'bookshelf',

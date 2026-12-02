@@ -15,6 +15,9 @@
  * limitations under the License.
  */
 
+declare(strict_types=1);
+
+use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\UploadedFile;
 
@@ -28,7 +31,7 @@ require_once __DIR__ . '/BookshelfChecks.php';
  */
 class AppTest extends BookshelfChecks
 {
-    private static $app;
+    private static App $app;
 
     public static function setUpBeforeClass(): void
     {
@@ -36,9 +39,7 @@ class AppTest extends BookshelfChecks
         // book without meeting books from anywhere else.
         $collectionName = 'books-test-' . time() . '-' . bin2hex(random_bytes(4));
         putenv('FIRESTORE_COLLECTION=' . $collectionName);
-
-        // One book per page, so the checks follow the "More" link.
-        putenv('BOOKSHELF_PAGE_SIZE=1');
+        putenv('APP_DEBUG');
 
         self::connect($collectionName);
         self::$app = require __DIR__ . '/../app.php';
@@ -51,9 +52,35 @@ class AppTest extends BookshelfChecks
         }
     }
 
-    protected function send(string $method, string $path, ?array $form = null, ?array $file = null): array
+    protected function origin(): string
     {
-        $request = (new ServerRequestFactory())->createServerRequest($method, 'http://localhost' . $path);
+        return 'http://localhost:8080';
+    }
+
+    protected function send(
+        string $method,
+        string $path,
+        ?array $form = null,
+        ?array $file = null,
+        array $headers = []
+    ): array {
+        return $this->sendTo(self::$app, $method, $path, $form, $file, $headers);
+    }
+
+    private function sendTo(
+        App $app,
+        string $method,
+        string $path,
+        ?array $form = null,
+        ?array $file = null,
+        array $headers = []
+    ): array {
+        // HTTP_HOST is the Host header as a web server passes it to PHP.
+        $request = (new ServerRequestFactory())
+            ->createServerRequest($method, 'http://localhost:8080' . $path, ['HTTP_HOST' => 'localhost:8080']);
+        foreach ($headers as $name => $value) {
+            $request = $request->withHeader($name, $value);
+        }
         if ($form !== null) {
             $request = $request->withParsedBody($form);
         }
@@ -64,7 +91,7 @@ class AppTest extends BookshelfChecks
             $request = $request->withUploadedFiles(['image' => $upload]);
         }
 
-        $response = self::$app->handle($request);
+        $response = $app->handle($request);
 
         return [
             'status' => $response->getStatusCode(),
@@ -72,5 +99,27 @@ class AppTest extends BookshelfChecks
             'contentType' => $response->getHeaderLine('Content-Type'),
             'body' => (string) $response->getBody(),
         ];
+    }
+
+    /**
+     * The error page shows the exception only when APP_DEBUG is a true value.
+     */
+    public function testErrorDetailsFollowAppDebug(): void
+    {
+        $shown = [];
+        try {
+            foreach (['', '0', 'false', 'off', '1', 'true'] as $value) {
+                putenv('APP_DEBUG=' . $value);
+                $body = $this->sendTo(require __DIR__ . '/../app.php', 'GET', '/errors')['body'];
+                $shown[$value] = str_contains($body, 'This is an intentional exception.');
+            }
+        } finally {
+            putenv('APP_DEBUG');
+        }
+
+        $this->assertSame(
+            ['' => false, '0' => false, 'false' => false, 'off' => false, '1' => true, 'true' => true],
+            $shown
+        );
     }
 }
