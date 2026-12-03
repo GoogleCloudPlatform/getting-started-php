@@ -14,42 +14,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-// NOTE: These view files use output buffering to mock inheritance without the
-// use of a templating language. This is done for simplicity. For production, a
-// templating language such as Twig or Blade is recommended.
-ob_start() ?>
+declare(strict_types=1);
 
-<?php
 /**
- * A form for creating and edit a book.
+ * The form for adding or editing a book.
  *
- * @param $book The book to display, "null" for new books.
- * @param $action The action the form will take, either "Edit" or "Add".
+ * @var array{action: string, book: \Google\Cloud\Samples\Bookshelf\Book} $data
+ *      "action" is "Add" or "Edit". "book" is the book to edit, or an empty
+ *      book for a new one.
  */
+$book = $data['book'];
 ?>
 
-<h3><?= htmlspecialchars((string) $action, ENT_QUOTES, 'UTF-8') ?> book</h3>
+<h3><?= htmlspecialchars($data['action']) ?> book</h3>
 
 <form method="POST" enctype="multipart/form-data">
 
   <div class="form-group">
     <label for="title">Title</label>
-    <input type="text" name="title" id="title" value="<?= $book ? htmlspecialchars((string) $book->get('title'), ENT_QUOTES, 'UTF-8') : '' ?>" class="form-control"/>
+    <input type="text" name="title" id="title" value="<?= htmlspecialchars($book->title) ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="author">Author</label>
-    <input type="text" name="author" id="author" value="<?= $book ? htmlspecialchars((string) $book->get('author'), ENT_QUOTES, 'UTF-8') : '' ?>" class="form-control"/>
+    <input type="text" name="author" id="author" value="<?= htmlspecialchars($book->author) ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="published_date">Date Published</label>
-    <input type="text" name="published_date" id="published_date" value="<?= $book ? htmlspecialchars((string) $book->get('published_date'), ENT_QUOTES, 'UTF-8') : '' ?>" class="form-control"/>
+    <input type="text" name="published_date" id="published_date" value="<?= htmlspecialchars($book->publishedDate) ?>" class="form-control"/>
   </div>
 
   <div class="form-group">
     <label for="description">Description</label>
-    <textarea name="description" id="description" class="form-control"><?= $book ? htmlspecialchars((string) $book->get('description'), ENT_QUOTES, 'UTF-8') : '' ?></textarea>
+    <textarea name="description" id="description" class="form-control"><?= htmlspecialchars($book->description) ?></textarea>
   </div>
 
   <div class="form-group">
@@ -59,7 +57,3 @@ ob_start() ?>
 
   <button id="submit" type="submit" class="btn btn-success">Save</button>
 </form>
-
-<?php // The base.php template is rendered using the contents of this template
-      // which is sent in the $content variable?>
-<?= view('base', ['content' => ob_get_clean() ]) ?>

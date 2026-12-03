@@ -14,15 +14,16 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 -->
-<phpunit bootstrap="vendor/autoload.php" convertWarningsToExceptions="false">
+<phpunit bootstrap="vendor/autoload.php"
+         defaultTestSuite="app"
+         displayDetailsOnSkippedTests="true"
+         failOnWarning="true">
     <testsuites>
-        <testsuite name="PHP Getting Started Test Suite">
-            <directory>test</directory>
+        <testsuite name="app">
+            <file>test/AppTest.php</file>
+        </testsuite>
+        <testsuite name="deployed">
+            <file>test/system/DeployedTest.php</file>
         </testsuite>
     </testsuites>
-    <php>
-        <env name="PHPUNIT_TESTS" value="1"/>
-        <env name="APP_ENV" value="test"/>
-        <env name="APP_DEBUG" value="true"/>
-    </php>
 </phpunit>

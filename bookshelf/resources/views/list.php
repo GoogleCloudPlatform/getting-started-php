@@ -14,20 +14,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-// NOTE: These view files use output buffering to mock inheritance without the
-// use of a templating language. This is done for simplicity. For production, a
-// templating language such as Twig or Blade is recommended.
-ob_start() ?>
+declare(strict_types=1);
 
-<?php
 /**
- * A list view of a set of books.
+ * One page of the list of books.
  *
- * If the number of books provided equals the number of books on a page, display
- * pagination controls.
- *
- * @param $books    The list of books to display.
- * @param $pageSize The maximum number of books on a page.
+ * @var array{books: \Google\Cloud\Samples\Bookshelf\Book[], nextPageToken: ?string} $data
+ *      "nextPageToken" is the ID to continue from, if there might be more
+ *      books.
  */
 ?>
 
@@ -37,31 +31,27 @@ ob_start() ?>
   Add book
 </a>
 
-<?php foreach ($books as $i => $book): ?>
+<?php foreach ($data['books'] as $book): ?>
 <div class="media">
-  <a href="/books/<?= htmlspecialchars((string) $book->id(), ENT_QUOTES, 'UTF-8') ?>">
-    <?php if ($imgUrl = $book->get('image_url')): ?>
+  <a href="/books/<?= htmlspecialchars($book->id) ?>">
+    <?php if ($book->coverObjectName !== null): ?>
       <div class="media-left">
-        <img src="<?= htmlspecialchars((string) $imgUrl, ENT_QUOTES, 'UTF-8') ?>">
+        <img src="/books/<?= htmlspecialchars($book->id) ?>/image">
       </div>
     <?php endif ?>
     <div class="media-body">
-      <h4><?= htmlspecialchars((string) $book->get('title'), ENT_QUOTES, 'UTF-8') ?></h4>
-      <p><?= htmlspecialchars((string) $book->get('author'), ENT_QUOTES, 'UTF-8') ?></p>
+      <h4><?= htmlspecialchars($book->title) ?></h4>
+      <p><?= htmlspecialchars($book->author) ?></p>
     </div>
   </a>
 </div>
 <?php endforeach ?>
-<?php if (!isset($book)): ?>
+<?php if (!$data['books']): ?>
 <p>No books found</p>
-<?php elseif ($i + 1 == $pageSize): ?>
+<?php elseif ($data['nextPageToken'] !== null): ?>
 <nav>
   <ul class="pager">
-    <li><a href="?page_token=<?= htmlspecialchars(rawurlencode((string) $book->id()), ENT_QUOTES, 'UTF-8') ?>">More</a></li>
+    <li><a href="?page_token=<?= htmlspecialchars(rawurlencode($data['nextPageToken'])) ?>">More</a></li>
   </ul>
 </nav>
 <?php endif ?>
-
-<?php // The base.php template is rendered using the contents of this template
-      // which is sent in the $content variable?>
-<?= view('base', ['content' => ob_get_clean() ]) ?>

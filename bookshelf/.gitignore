@@ -1,6 +1,3 @@
 /vendor
-/.idea
-Homestead.json
-Homestead.yaml
-storage/logs/*
-.env
+/composer.lock
+/.phpunit.cache
